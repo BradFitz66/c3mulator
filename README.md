@@ -22,4 +22,4 @@ Step one tick while paused = N
 lol. lmao. (it passes the cpu instrs blargg test atleast!)
 
 # Disclaimer
-Pretty much just a port of https://www.youtube.com/@drudgerist's excellent "How To Write An Emulator" series. Most of the differences come down to my basic debugger and the programming language difference.
+Pretty much just a port of https://www.youtube.com/@drudgerist 's excellent "How To Write An Emulator" series. Most of the differences come down to my basic debugger and the programming language difference.
