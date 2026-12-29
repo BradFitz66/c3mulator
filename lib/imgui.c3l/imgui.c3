@@ -173,7 +173,7 @@ extern fn bool isMouseHoveringRect(Context* context, float x1, float y1, float x
 extern fn bool isWindowHovered(Context* context, bool include_children = false) @cname("c3_imgui_window_hovered");
 extern fn bool isKeyPressed(Context* context, Key key) @cname("c3_imgui_key_pressed");
 extern fn bool invisibleButton(Context* context, ZString id, float width, float height) @cname("c3_imgui_invisible_button");
-extern fn void openPopup(Context* context, ZString id) @cname("c3_imgui_open_popup");
+extern fn bool openPopup(Context* context, ZString id) @cname("c3_imgui_open_popup");
 extern fn bool beginPopup(Context* context, ZString id) @cname("c3_imgui_begin_popup");
 extern fn void endPopup(Context* context) @cname("c3_imgui_end_popup");
 extern fn bool dragInt(Context* context, ZString label, int* value, float speed, int min, int max, ZString format) @cname("c3_imgui_drag_int");

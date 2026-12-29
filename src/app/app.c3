@@ -43,6 +43,9 @@ struct App{
 	bool running;
 	bool stepping;
 	bool opening_rom;
+	bool after_opening_rom;
+	uint pending_unsupported_popup;
+	uint pending_version_popup;
 	double cycle_budget;
 	ZString exe_path;
 	SdlWindow* window;
@@ -57,6 +60,8 @@ struct App{
 }
 
 fn AppStatus App.init(App* app){
+	mem::@atomic_store(app.pending_unsupported_popup, 0u);
+	mem::@atomic_store(app.pending_version_popup, 0u);
 	if (sdl3::init({.video = true, .events = true}) == false) {
 		return APP_ERROR;
 	}
@@ -284,6 +289,7 @@ fn void open_file_callback(void* userdata, char** filelist, int filter) {
 				if (app.gb.load_cartridge(rom_path.str_view()) ?? false) {
 					app.gb.rom_loaded = true;
 					app.debugger.init(&app.gb.cpu.memory.data, app.gb.cpu.memory.data.len, app.gb.cpu, app.gb.cartridge.header());
+					app.after_opening_rom = true;
 				}
 				break;
 			case APP_SAVING_STATE:
@@ -316,7 +322,7 @@ fn void open_file_callback(void* userdata, char** filelist, int filter) {
 						break;
 					}
 					if (loaded_state.version != emulator::APP_VERSION) {
-						imgui::openPopup(app.ui, "Loaded state version mismatch, expect issues.");
+						mem::@atomic_store(app.pending_version_popup, 1u);
 					}
 					app.gb.state = *loaded_state;
 					app.gb.load_from_state();
@@ -386,6 +392,22 @@ fn AppStatus App.render(App* app){
 		imgui::image(app.ui, app.gfx.texture, ppu::SCREEN_WIDTH * ppu::RENDER_SCALE, ppu::SCREEN_HEIGHT * ppu::RENDER_SCALE);
 	}
 	imgui::end(app.ui);
+	//This (atleast to my understanding) avoids a crash if you try to open a popup in the file callback (callback seems to run on separate thread)
+	if (app.after_opening_rom) {
+		app.after_opening_rom = false;
+		if (app.gb.cartridge.type_info.type != NO_MBC && app.gb.cartridge.type_info.type != MBC1) {
+			imgui::openPopup(app.ui, "unsupported_type");
+		}
+	}
+	if (imgui::beginPopup(app.ui, "unsupported_type")) {
+		imgui::text(app.ui, "Warning: Unsupported Cartridge Type. The emulator may not function correctly with this cartridge.");
+		imgui::endPopup(app.ui);
+	}
+	if (imgui::beginPopup(app.ui, "state_version_mismatch")) {
+		imgui::text(app.ui, "Loaded state version mismatch, expect issues.");
+		imgui::endPopup(app.ui);
+	}
+
 	if (app.debugger) {
 		imgui::setNextWindowDockID(app.ui, dockspace);
 		app.debugger.draw(app.ui, app.gb);

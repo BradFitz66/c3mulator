@@ -90,7 +90,7 @@ bool c3_imgui_mouse_rect(C3ImGuiContext*, float, float, float, float);
 bool c3_imgui_window_hovered(C3ImGuiContext*, bool);
 bool c3_imgui_key_pressed(C3ImGuiContext*, int);
 bool c3_imgui_invisible_button(C3ImGuiContext*, const char*, float, float);
-void c3_imgui_open_popup(C3ImGuiContext*, const char*);
+bool c3_imgui_open_popup(C3ImGuiContext*, const char*);
 bool c3_imgui_begin_popup(C3ImGuiContext*, const char*);
 void c3_imgui_end_popup(C3ImGuiContext*);
 bool c3_imgui_drag_int(C3ImGuiContext*, const char*, int*, float, int, int, const char*);

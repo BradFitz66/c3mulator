@@ -373,8 +373,8 @@ bool c3_imgui_key_pressed(C3ImGuiContext* context, int key)
 { select_frame(context); return ImGui::IsKeyPressed(static_cast<ImGuiKey>(key)); }
 bool c3_imgui_invisible_button(C3ImGuiContext* context, const char* id, float width, float height)
 { select_frame(context); return ImGui::InvisibleButton(id, ImVec2(width, height)); }
-void c3_imgui_open_popup(C3ImGuiContext* context, const char* id)
-{ select_frame(context); ImGui::OpenPopup(id); }
+bool c3_imgui_open_popup(C3ImGuiContext* context, const char* id)
+{ select_frame(context); return ImGui::OpenPopup(id); }
 bool c3_imgui_begin_popup(C3ImGuiContext* context, const char* id)
 { select_frame(context); return ImGui::BeginPopup(id); }
 void c3_imgui_end_popup(C3ImGuiContext* context)
