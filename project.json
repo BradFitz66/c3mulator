@@ -1,0 +1,20 @@
+{
+  "langrev": "1",
+  "warnings":  [ "no-unused" ],
+  "dependency-search-paths":  [ "lib" ],
+  "dependencies":  [ "sdl3", "imgui" ],
+  "wincrt": "dynamic",
+  "authors":  [ "DucktorCid" ],
+  "version": "0.1.0",
+  "sources":  [ "src/**" ],
+  "test-sources":  [ "test/**" ],
+  "build-dir": "build",
+  "output": "build",
+  "targets": {
+    "emulator": {
+      "type": "executable"
+    }
+  },
+  "cpu": "generic",
+  "opt": "O0"
+}

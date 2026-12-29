@@ -1,0 +1,22 @@
+{
+  "provides": "imgui",
+  "version": "0.1.0",
+  "sources": ["imgui.c3"],
+  "dependencies": ["sdl3"],
+  "targets": {
+    "windows-x64": {
+      "linked-libraries": ["imgui_c3", "msvcrt"],
+      "wincrt": "dynamic"
+    },
+    "windows-aarch64": {
+      "linked-libraries": ["imgui_c3", "msvcrt"],
+      "wincrt": "dynamic"
+    },
+    "linux-x64": {
+      "linked-libraries": ["imgui_c3", "stdc++", "m"]
+    },
+    "macos-aarch64": {
+      "linked-libraries": ["imgui_c3", "c++"]
+    }
+  }
+}
