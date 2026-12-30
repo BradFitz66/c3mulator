@@ -1,13 +1,16 @@
 module emulator::cartridge;
+import emulator::memory_bank_controllers::mbc5;
 import emulator::memory_bank_controllers::mbc;
 import emulator::memory_bank_controllers::mbc1;
 import emulator::memory_bank_controllers::mbc3;
 import emulator::gameboy;
 import emulator::cartridge_type;
+import emulator::app;
 import std::io;
 const int MAX_CARTRIDGE_SIZE = 2 * 1024 * 1024;
 faultdef INVALID_ROM_SIZE;
 faultdef UNSUPPORTED_CARTRIDGE;
+faultdef INVALID_SRAM_SIZE;
 
 struct CartridgeLoadResult {
 	char[] rom;
@@ -49,12 +52,17 @@ fn CartridgeHeader* Cartridge.header(Cartridge* self)
 {
 	return (CartridgeHeader*)&self.cartridge_data[0x100];
 }
+
+fn void Cartridge.destroy(Cartridge* self)
+{
+	if (self.mbc) self.mbc.destroy();
+	mem::free(self);
+}
 	
-fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb)
+fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb) => @pool()
 {
 	File file = file::open(filename, "rb")!;
 	defer (void)file.close();
-
 	long size = file.size()!;
 	if (size < 0x8000 || size > MAX_CARTRIDGE_SIZE) return INVALID_ROM_SIZE~;
 	char[] rom = self.cartridge_data[:(usz)size];
@@ -73,8 +81,6 @@ fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb)
 	io::printf("Mask ROM version number: %d\n", self.header().mask_rom_version_number);
 	io::printf("Header checksum: %d\n", self.header().header_checksum);
 	io::printf("Global checksum: %d\n", self.header().global_checksum());
-
-	if (self.type_info.type != NO_MBC && self.type_info.type != MBC1 && self.type_info.type != MBC3) io::eprintfn("Warning: Unsupported cartridge type.");
 	if (self.type_info.type == NO_MBC && size != 0x8000) return INVALID_ROM_SIZE~;
 	bool supported = false;
 
@@ -86,20 +92,39 @@ fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb)
 			break;
 		}
 	}
+	String rom_title = (String)&self.header().title;
+	sz title_len = rom_title.index_of_char(0) ?? rom_title.len;
+	rom_title = rom_title[:title_len];
+	ushort global_checksum = self.header().global_checksum();
+	rom_title = string::tformat("%s-%04X", rom_title, global_checksum);
+	Path sram_path = app::app_path.append(tmem, rom_title, extension: "sav")!;
 
 	self.mbc = null;
+	defer catch if (self.mbc) {
+		self.mbc.destroy();
+		self.mbc = null;
+	}
 	switch(self.type_info.type){
 		case MBC1:
 			Mbc1* mbc = mem::new(Mbc1);
 			mbc.gb = gb;
 			self.mbc = mbc;
 			Mbc1.init(mbc);
+			self.mbc.load_sram(sram_path)!;
 			break;
 		case MBC3:
 			Mbc3* mbc = mem::new(Mbc3);
 			mbc.gb = gb;
 			self.mbc = mbc;
 			Mbc3.init(mbc);
+			self.mbc.load_sram(sram_path)!;
+			break;
+		case MBC5:
+			Mbc5* mbc = mem::new(Mbc5);
+			mbc.gb = gb;
+			self.mbc = mbc;
+			Mbc5.init(mbc);
+			self.mbc.load_sram(sram_path)!;
 			break;
 		default:
 			io::eprintfn("No MBC implementation for cartridge type: %s", self.type_info.type);

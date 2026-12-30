@@ -1,6 +1,7 @@
 
 
 module emulator::imgui::debugger;
+import emulator::memory_bank_controllers;
 import emulator::cartridge_type;
 import emulator::instructions;
 import emulator::imgui::memory_editor;
@@ -78,6 +79,7 @@ fn String format_next_instruction(Cpu* cpu, InstructionPreview next)
 fn Debugger* Debugger.init(Debugger* dbg, char[] memory, usz memory_size, Cpu* cpu, CartridgeHeader* header_info){
 	dbg.open = true;
 	dbg.stepping = true;
+	mem::free(dbg.mem_editor.breakpoints);
 	dbg.mem_editor.init({.show_ascii = false, .grey_out_zeroes = true, .upper_case_hex = true,.visualize_memory_areas = true});
 	dbg.mem_editor.read_fn = &read_cpu_memory;
 	dbg.mem_editor.write_fn = &write_cpu_memory;
@@ -103,8 +105,32 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 			memory_editor::MemoryEditor.draw_contents(&dbg.mem_editor, ui, dbg.memory, dbg.memory_size);
 		}
 		imgui::endChild(ui); 
-		imgui::text(ui, string::format(tmem, "Memory Banking Mode: %d", dbg.cpu.memory.rom_banking_mode));
-		imgui::text(ui, string::format(tmem, "ROM Bank: %d", dbg.cpu.memory.rom_bank));	
+		any mbc = gb.cartridge.mbc;
+		switch(gb.cartridge.mbc.get_type()){
+			case MbcType.MBC1:
+				imgui::text(ui, string::format(tmem, "MBC1"));
+				imgui::text(ui, string::format(tmem, "ROM Bank: %d", ((Mbc1*)mbc).rom_bank));
+				imgui::text(ui, string::format(tmem, "ROM Bank Upper: %d", ((Mbc1*)mbc).rom_bank_upper));
+				imgui::text(ui, string::format(tmem, "ROM Banking Mode: %d", ((Mbc1*)mbc).rom_banking_mode));
+				imgui::text(ui, string::format(tmem, "RAM Enabled: %d", ((Mbc1*)mbc).ram_enabled));
+				break;
+			case MbcType.MBC2:
+			//Not implemented (yet?)
+				break;
+			case MbcType.MBC3:
+				imgui::text(ui, string::format(tmem, "MBC3"));
+				imgui::text(ui, string::format(tmem, "ROM Bank: %d", ((Mbc3*)mbc).rom_bank));
+				imgui::text(ui, string::format(tmem, "RAM Enabled: %d", ((Mbc3*)mbc).ram_enabled));
+				break;
+			case MbcType.MBC5:
+				imgui::text(ui, string::format(tmem, "MBC5"));
+				imgui::text(ui, string::format(tmem, "ROM Bank: %d", ((Mbc5*)mbc).rom_bank));
+				imgui::text(ui, string::format(tmem, "RAM Enabled: %d", ((Mbc5*)mbc).ram_enabled));
+				break;
+			default:
+				imgui::text(ui, string::format(tmem, "No MBC"));
+				break;
+		}
 		imgui::separator(ui);
 		imgui::text(ui, string::format(tmem, "Stepping: %s", dbg.stepping ? "Yes" : "No"));
 		if (imgui::beginChild(ui, "BreakpointsChild", 0,100, {})) {

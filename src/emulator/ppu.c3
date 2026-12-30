@@ -153,15 +153,14 @@ fn void Ppu.advance_clocks(Ppu* self, uint clocks){
 				if(self.scanline == 455){
 					self.scanline = 0;
 					self.lcd_registers.line++;
+					self.check_line_compare();
 					if(self.lcd_registers.line == 144){
 						self.set_lcd_mode(LCDS_MODE_1_VBLANK);
 						interrupts::interrupt_raise_flag(self.cpu, InterruptFlags.VBLANK);
 						self.rendered_frame = true;
-						self.check_line_compare();
 					}
 					else{
 						self.set_lcd_mode(LCDS_MODE_2_OAM_SEARCH);
-						self.check_line_compare();
 					}
 					continue;
 				}
@@ -182,7 +181,6 @@ fn void Ppu.advance_clocks(Ppu* self, uint clocks){
 					else{
 						self.lcd_registers.line++;
 					}
-					self.check_line_compare();
 					continue;
 				}
 				break;
@@ -202,8 +200,15 @@ fn void Ppu.advance_clocks(Ppu* self, uint clocks){
 }
 
 fn void Ppu.check_line_compare(Ppu* self){
+	if(lcdc_enable_lcd(self) == 0){
+		self.stat_signal = false;
+		return;
+	}
 	if (self.lcd_registers.line == self.lcd_registers.line_compare){
 		memory::@change_bit(self.lcd_registers.status, 1, 2);
+		if((self.lcd_registers.line == self.lcd_registers.line_compare && lcds_line_compare_equals_line_interrupt_enable(self))){
+			interrupts::interrupt_raise_flag(self.cpu, InterruptFlags.LCD_STAT);
+		}
 	}
 	else{
 		memory::@change_bit(self.lcd_registers.status, 0, 2);
@@ -217,11 +222,10 @@ fn void Ppu.check_stat_signal(Ppu* self){
 		return;
 	}
 	char mode = (char)lcds_mode(self);
-	bool signal = (self.lcd_registers.line == self.lcd_registers.line_compare && lcds_line_compare_equals_line_interrupt_enable(self)) ||
-		(mode == LCDS_MODE_0_HBLANK     && lcds_mode_0_state_interrupt_enable(self)==1) ||
-		(mode == LCDS_MODE_1_VBLANK     && lcds_mode_1_state_interrupt_enable(self)==1) ||
-		(mode == LCDS_MODE_2_OAM_SEARCH && lcds_mode_2_state_interrupt_enable(self)==1);
-	if(signal && !self.stat_signal)
+	bool signal = (mode == LCDS_MODE_0_HBLANK     && lcds_mode_0_state_interrupt_enable(self)==1) ||
+				  (mode == LCDS_MODE_1_VBLANK     && lcds_mode_1_state_interrupt_enable(self)==1) ||
+				  (mode == LCDS_MODE_2_OAM_SEARCH && lcds_mode_2_state_interrupt_enable(self)==1);
+	if(signal && self.lcd_registers.line == self.lcd_registers.line_compare)
 	{
 		interrupts::interrupt_raise_flag(self.cpu, InterruptFlags.LCD_STAT);
 	}
@@ -230,7 +234,9 @@ fn void Ppu.check_stat_signal(Ppu* self){
 
 fn void Ppu.on_line_compare_write(Ppu* self, char value){
 	self.lcd_registers.line_compare = value;
-	self.check_line_compare();
+	if(lcdc_enable_lcd(self) == 1){
+		self.check_line_compare();
+	}
 }
 
 fn void Ppu.oam_search_tick(Ppu* self){

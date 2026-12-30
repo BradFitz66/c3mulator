@@ -12,7 +12,6 @@ const int APP_VERSION = 1;
 const String APP_WATERMARK = "C3mulator";
 
 
-
 fn int main(String[] args)
 {
 	App* app = mem::new(App);
@@ -27,10 +26,11 @@ fn int main(String[] args)
 	}
 
 	while (app.running && status == APP_OK){
-		
-		status = App.handle_event(app);
-		status = App.update(app);
-		status = App.render(app);
+		@pool() {
+			status = App.handle_event(app);
+			status = App.update(app);
+			status = App.render(app);
+		};
 	}
 	
     return 0;

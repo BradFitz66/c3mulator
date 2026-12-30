@@ -17,6 +17,18 @@ import std::time;
 import std::time::clock;
 
 
+
+Path app_path;
+
+SdlDialogFileFilter[2] rom_filters = {
+	{"GameBoy ROM files", "gb"},
+	{"All files", "*"}
+};
+SdlDialogFileFilter[2] state_filters = {
+	{"Save State Files", "state"},
+	{"All files", "*"}
+};
+
 const double CPU_CYCLES_PER_NANOSECOND = 4_194_304.0 / 1_000_000_000.0;
 const ulong MAX_CYCLES_PER_UPDATE = 419_431;
 
@@ -44,25 +56,29 @@ struct App{
 	bool stepping;
 	bool opening_rom;
 	bool after_opening_rom;
-	uint pending_unsupported_popup;
-	uint pending_version_popup;
+	bool no_resource_path;
+	bool quit_after_dialog;
+	
 	double cycle_budget;
 	ZString exe_path;
-	SdlWindow* window;
-	SdlRenderer* renderer;
-	imgui::Context* ui;
 	Clock last_update;
+	AppFileStatus file_status;
+	uint dialog_failure_event;
 	GameBoy* gb;
 	Debugger* debugger;
 	MenuBar* menubar;
-	AppFileStatus file_status;
 	GfxCtx* gfx;
+	SdlWindow* window;
+	SdlRenderer* renderer;
+	imgui::Context* ui;
 }
 
 fn AppStatus App.init(App* app){
-	mem::@atomic_store(app.pending_unsupported_popup, 0u);
-	mem::@atomic_store(app.pending_version_popup, 0u);
 	if (sdl3::init({.video = true, .events = true}) == false) {
+		return APP_ERROR;
+	}
+	app.dialog_failure_event = sdl3::registerEvents(1);
+	if (app.dialog_failure_event == 0xFFFFFFFF) {
 		return APP_ERROR;
 	}
 	app.window = sdl3::createWindow("GameBoy Emulator", 1280, 720, {.hidden = false, .resizable = true});
@@ -90,14 +106,20 @@ fn AppStatus App.init(App* app){
 	}
 	app.last_update = clock::now();
 	app.running = true;
+	app.file_status = APP_NORMAL;
+	app_path = (Path)((ZString)sdl3::getBasePath()).str_view();
+	//Look for a folder called resources 
+	app_path =app_path.append(mem,"/resources")!!;
+	app.no_resource_path = !io::path::exists(app_path);
+	io::printfn("Resources: %d", app.no_resource_path);
+	
+
+
 
 	return APP_OK;
 }
 
 fn void App.shutdown(App* app){
-	if (app.gb && app.gb.cpu) {
-		app.gb.cpu.serial_out.free();
-	}
 	imgui::destroyContext(app.ui);
 	app.ui = null;
 	if (app.gfx) {
@@ -112,6 +134,19 @@ fn void App.shutdown(App* app){
 		sdl3::destroyWindow(app.window);
 			app.window = null;
 		}
+	if (app.debugger) {
+		mem::free(app.debugger.mem_editor.breakpoints);
+		mem::free(app.debugger);
+		app.debugger = null;
+	}
+	mem::free(app.menubar);
+	app.menubar = null;
+	if (app.gb) {
+		app.gb.destroy();
+		app.gb = null;
+	}
+	if (app_path.ptr) app_path.free(mem);
+	app_path = {};
 	app.running = false;
 	sdl3::quit();
 }
@@ -119,6 +154,10 @@ fn void App.shutdown(App* app){
 fn AppStatus App.handle_key_down(App* app, SdlScancode scancode){
 	switch(scancode){
 		case sdl3::SdlScancode.ESCAPE:
+			if (app.file_status != APP_NORMAL) {
+				app.quit_after_dialog = true;
+				return APP_OK;
+			}
 			app.running = false;
 			return APP_QUIT;
 		case sdl3::SdlScancode.P:
@@ -197,7 +236,16 @@ fn AppStatus App.handle_key_up(App* app, SdlScancode scancode){
 fn AppStatus App.handle_event(App* app){
 	SdlEvent event;
 	while (sdl3::pollEvent(&event)) {
+		if ((uint)event.type == app.dialog_failure_event) {
+			app.file_status = APP_NORMAL;
+			if (app.quit_after_dialog) app.running = false;
+			continue;
+		}
 		if (event.type == sdl3::SdlEventType.QUIT) {
+			if (app.file_status != APP_NORMAL) {
+				app.quit_after_dialog = true;
+				continue;
+			}
 			app.running = false;
 			return APP_QUIT;
 		}
@@ -278,14 +326,26 @@ fn AppStatus App.render_frame(App* app){
 	}
 	return APP_OK;
 }
-fn void open_file_callback(void* userdata, char** filelist, int filter) {
-	App* app = (App*)userdata;
-	if (!app) return;
+struct DialogResult {
+	App* app;
+	char** filelist;
+	int filter;
+}
+
+fn void open_file_on_main_thread(void* userdata) {
+	DialogResult* result = (DialogResult*)userdata;
+	App* app = result.app;
+	char** filelist = result.filelist;
+	int filter = result.filter;
+	defer {
+		app.file_status = APP_NORMAL;
+		if (app.quit_after_dialog) app.running = false;
+	}
+	if (app.quit_after_dialog) return;
 	if (filelist && filelist[0]) {
 		switch(app.file_status){
 			case APP_OPENING_ROM:
 				ZString rom_path = (ZString)filelist[0];
-				io::printf("Selected ROM: %s\n", rom_path);
 				if (app.gb.load_cartridge(rom_path.str_view()) ?? false) {
 					app.gb.rom_loaded = true;
 					app.debugger.init(&app.gb.cpu.memory.data, app.gb.cpu.memory.data.len, app.gb.cpu, app.gb.cartridge.header());
@@ -293,14 +353,12 @@ fn void open_file_callback(void* userdata, char** filelist, int filter) {
 				}
 				break;
 			case APP_SAVING_STATE:
-				//We shouldn't be opening a file while saving state
 				io::eprint("APP FILE STATE IS APP_SAVING_STATE WHILE OPENING A FILE. THIS SHOULD NOT BE POSSIBLE.");
 				break;
 			case APP_LOADING_STATE:
 				ZString load_path = (ZString)filelist[0];
-				mem::@pool_init(mem, 1024)
+				mem::@pool()
 				{
-					io::printf("Loading state from file: %s\n", load_path);
 					String file_name = load_path.str_view();
 					bool has_state_extension = file_name.len >= 6 &&
 						file_name[file_name.len - 6..].compare_to_ignore_case(".state") == 0;
@@ -321,9 +379,6 @@ fn void open_file_callback(void* userdata, char** filelist, int filter) {
 						io::eprintfn("Incomplete save state read: %s", file_name);
 						break;
 					}
-					if (loaded_state.version != emulator::APP_VERSION) {
-						mem::@atomic_store(app.pending_version_popup, 1u);
-					}
 					app.gb.state = *loaded_state;
 					app.gb.load_from_state();
 				};
@@ -332,17 +387,23 @@ fn void open_file_callback(void* userdata, char** filelist, int filter) {
 				break;
 		}
 	}
-	app.file_status = APP_NORMAL;
 }
 
-fn void save_file_callback(void* userdata, char** filelist, int filter) {
-	App* app = (App*)userdata;
-	if (!app) return;
+fn void save_file_on_main_thread(void* userdata) {
+	DialogResult* result = (DialogResult*)userdata;
+	App* app = result.app;
+	char** filelist = result.filelist;
+	int filter = result.filter;
+	defer {
+		app.file_status = APP_NORMAL;
+		if (app.quit_after_dialog) app.running = false;
+	}
+	if (app.quit_after_dialog) return;
 	if (filelist && filelist[0]) {
 		switch(app.file_status){
 			case APP_SAVING_STATE:
 				ZString save_path = (ZString)filelist[0];
-				mem::@pool_init(mem, 1024)
+				mem::@pool()
 				{
 					String file_name = save_path.str_view();
 					bool has_state_extension = file_name.len >= 6 &&
@@ -364,7 +425,32 @@ fn void save_file_callback(void* userdata, char** filelist, int filter) {
 				break;
 		}
 	}
-	app.file_status = APP_NORMAL;
+}
+
+fn void open_file_callback(void* userdata, char** filelist, int filter) {
+	if (!filelist) sdl3::logError((int)sdl3::SdlLogCategory.APPLICATION, "Open dialog failed: %s", sdl3::getError());
+	DialogResult result = { (App*)userdata, filelist, filter };
+	// Wait so SDL's file list and the stack-allocated result remain valid.
+	if (!sdl3::runOnMainThread(&open_file_on_main_thread, &result, true)) {
+		dialog_dispatch_failed(result.app);
+	}
+}
+
+fn void save_file_callback(void* userdata, char** filelist, int filter) {
+	if (!filelist) sdl3::logError((int)sdl3::SdlLogCategory.APPLICATION, "Save dialog failed: %s", sdl3::getError());
+	DialogResult result = { (App*)userdata, filelist, filter };
+	if (!sdl3::runOnMainThread(&save_file_on_main_thread, &result, true)) {
+		dialog_dispatch_failed(result.app);
+	}
+}
+
+fn void dialog_dispatch_failed(App* app) {
+	sdl3::logError((int)sdl3::SdlLogCategory.APPLICATION, "Could not dispatch dialog result: %s", sdl3::getError());
+	SdlEvent event;
+	event.user.type = app.dialog_failure_event;
+	if (!sdl3::pushEvent(&event)) {
+		sdl3::logError((int)sdl3::SdlLogCategory.APPLICATION, "Could not report dialog failure: %s", sdl3::getError());
+	}
 }
 
 
@@ -415,35 +501,32 @@ fn AppStatus App.render(App* app){
 	if (app.menubar) {
 		imgui::setNextWindowDockID(app.ui, dockspace);
 		app.menubar.draw(app.ui);
-		if (app.menubar.open_file) {
+		if (app.menubar.open_file && app.file_status == APP_NORMAL) {
 			app.menubar.open_file = false;
 			app.file_status = APP_OPENING_ROM;
-			SdlDialogFileFilter[] filters = {
-				{"GameBoy ROM files", "gb"},
-				{"All files", "*"}
-			};
-			sdl3::showOpenFileDialog(&open_file_callback, app, app.window, filters, 2, app.exe_path, false);
+			sdl3::showOpenFileDialog(&open_file_callback, app, app.window, &rom_filters, 2, app.exe_path, false);
 		}
 		if(app.gb.rom_loaded){
-			if(app.menubar.save_state) {
+			if(app.menubar.save_state && app.file_status == APP_NORMAL) {
 				app.menubar.save_state = false;
 				app.file_status = APP_SAVING_STATE;
-				SdlDialogFileFilter[] filters = {
-					{"Save State Files", "state"},
-					{"All files", "*"}
-				};
-				sdl3::showSaveFileDialog(&save_file_callback, app, app.window, filters, 2, app.exe_path);
+				sdl3::showSaveFileDialog(&save_file_callback, app, app.window, &state_filters, 2, app.exe_path);
 			}
-			if (app.menubar.load_state) {
+			if (app.menubar.load_state && app.file_status == APP_NORMAL) {
 				app.menubar.load_state = false;
 				app.file_status = APP_LOADING_STATE;
-				SdlDialogFileFilter[] filters = {
-					{"Save State Files", "state"},
-					{"All files", "*"}
-				};
-				sdl3::showOpenFileDialog(&open_file_callback, app, app.window, filters, 2, app.exe_path, false);
+				sdl3::showOpenFileDialog(&open_file_callback, app, app.window, &state_filters, 2, app.exe_path, false);
 			}
 		}
+	}
+
+	if (app.no_resource_path) {
+		app.no_resource_path = false;
+		imgui::openPopup(app.ui, "no_resource_path_popup");
+	}
+	if (imgui::beginPopup(app.ui, "no_resource_path_popup")) {
+		imgui::text(app.ui, "Resources folder not found, save files may not load.");
+		imgui::endPopup(app.ui);
 	}
 
 	if (!sdl3::setRenderDrawColor(app.renderer, 0, 0, 0, 255) ||
