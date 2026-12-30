@@ -83,7 +83,7 @@ fn AppStatus App.init(App* app){
 	app.menubar = mem::new(MenuBar);
 	app.gb = mem::new(GameBoy).init();
 	app.exe_path = (ZString)sdl3::getBasePath();
-	app.debugger.init(&app.gb.cpu.memory.data, app.gb.cpu.memory.data.len, app.gb.cpu, app.gb.cartridge.header());
+	app.debugger.init(&app.gb.cpu.memory.data, app.gb.cpu.memory.data.len, app.gb.cpu, null);
 	app.gfx = mem::new(GfxCtx).init(app.window, app.renderer, ppu::SCREEN_WIDTH, ppu::SCREEN_HEIGHT);
 	if (!app.gfx) {
 		return APP_ERROR;
@@ -129,7 +129,7 @@ fn AppStatus App.handle_key_down(App* app, SdlScancode scancode){
 			if (!app.stepping) app.gb.cpu.resume_from_breakpoint();
 			break;
 		case sdl3::SdlScancode.N:
-			if(app.stepping){
+			if(app.stepping && app.gb.rom_loaded){
 				app.gb.cpu.resume_from_breakpoint();
 				app.gb.cpu.tick(app.gb);
 				if (!app.gb.cpu.hit_breakpoint) io::printf("Ticked CPU one cycle\n");
@@ -218,7 +218,7 @@ fn AppStatus App.update(App* app){
 		app.last_update = now;
 		return APP_OK;
 	}
-	if (app.stepping || app.gb.cpu.hit_breakpoint || app.menubar.open_file || app.menubar.file_dialog_open) {
+	if (!app.gb.rom_loaded || app.stepping || app.gb.cpu.hit_breakpoint || app.menubar.open_file || app.menubar.file_dialog_open) {
 		app.last_update = now;
 		app.cycle_budget = 0;
 		return APP_OK;
@@ -395,7 +395,7 @@ fn AppStatus App.render(App* app){
 	//This (atleast to my understanding) avoids a crash if you try to open a popup in the file callback (callback seems to run on separate thread)
 	if (app.after_opening_rom) {
 		app.after_opening_rom = false;
-		if (app.gb.cartridge.type_info.type != NO_MBC && app.gb.cartridge.type_info.type != MBC1) {
+		if (app.gb.cartridge && !app.gb.cartridge.supported) {
 			imgui::openPopup(app.ui, "unsupported_type");
 		}
 	}

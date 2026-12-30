@@ -59,9 +59,9 @@ fn void interrupt_service_routine(Cpu* cpu)
 
 	if (pending)
 	{
-		if(cpu.halt_count == CPU_HALTED){
+		if(cpu.halt_state == CPU_HALTED){
 			cpu.advance_clocks(4);
-			cpu.halt_count = CPU_NORMAL;
+			cpu.halt_state = CPU_NORMAL;
 		}
 		if(!cpu.master_interrupts_enabled)
 		{

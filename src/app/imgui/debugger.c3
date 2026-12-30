@@ -138,9 +138,9 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 
 
 		imgui::endChild(ui); 
-		imgui::separator(ui);
 		if (imgui::beginChild(ui, "RegistersChild", 0,200, {})) {
-			imgui::text(ui, "Registers");
+			imgui::text(ui, "CPU");
+			imgui::separator(ui);
 			if (gb) {
 				
 				String af = string::format(tmem, "AF: 0x%x", gb.cpu.registers.af);
@@ -153,6 +153,8 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 				String hl = string::format(tmem, "HL: 0x%x", gb.cpu.registers.hl);
 				String sp = string::format(tmem, "SP: 0x%x", gb.cpu.registers.sp);
 				String pc = string::format(tmem, "PC: 0x%x", gb.cpu.registers.pc);
+				imgui::text(ui, "Registers");
+				imgui::indent(ui, 10);
 				imgui::text(ui, af);
 				imgui::indent(ui, 10);
 				imgui::text(ui, z_flag);
@@ -166,6 +168,9 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 				imgui::text(ui, hl);
 				imgui::text(ui, sp);
 				imgui::text(ui, pc);
+				imgui::unindent(ui, 10);
+
+				imgui::text(ui, string::format(tmem, "HALT State: %d", gb.cpu.halt_state));
 			}
 		}
 		imgui::endChild(ui);

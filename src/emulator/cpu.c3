@@ -49,7 +49,7 @@ struct CpuState{
 	bool master_interrupts_enabled;
 	bool halt_bug;
 	bool running_prefixed_instruction;
-	CpuHaltState halt_count;
+	CpuHaltState halt_state;
 	Registers registers;
 }
 
@@ -101,7 +101,7 @@ fn Cpu* Cpu.init(Cpu* cpu)
 	if(!cpu.breakpoints.is_initialized()){
 		cpu.breakpoints.init(mem,16);
 	}
-	cpu.halt_count = CPU_NORMAL;
+	cpu.halt_state = CPU_NORMAL;
 	cpu.halt_bug = false;
 	cpu.hit_breakpoint = false;
 	cpu.breakpoint_bypass_pending = false;
@@ -116,7 +116,7 @@ fn Cpu* Cpu.init(Cpu* cpu)
 fn void Cpu.tick(Cpu* cpu, GameBoy* console)
 {
 	if (cpu.hit_breakpoint) return;
-	if(cpu.halt_count == CPU_NORMAL){
+	if(cpu.halt_state == CPU_NORMAL){
 		bool bypass = cpu.breakpoint_bypass_pending && cpu.breakpoint_bypass_pc == cpu.registers.pc;
 		cpu.breakpoint_bypass_pending = false;
 		if (!bypass) {
@@ -196,6 +196,15 @@ fn void Cpu.reset(Cpu* cpu)
 	cpu.serial_out.clear();
 	cpu.hit_breakpoint = false;
 	cpu.breakpoint_bypass_pending = false;
+	cpu.master_interrupts_enabled = false;
+	cpu.interrupt_enable_ime_delay = 0;
+	cpu.halt_bug = false;
+	cpu.breakpoint_bypass_pc = 0;
+	cpu.cpu_clocks = 0;
+	cpu.current_opcode = 0;
+	cpu.current_instruction_execute = null;
+	cpu.current_instruction_disasm = "";
+	cpu.halt_state = CPU_NORMAL;
 	cpu.registers.af = 0x01B0;
 	cpu.registers.bc = 0x0013;
 	cpu.registers.de = 0x00D8;

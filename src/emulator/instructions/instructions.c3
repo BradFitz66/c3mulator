@@ -51,7 +51,7 @@ fn void instruction_stop(Cpu* cpu)
 	}
 	cpu.advance_clocks(4);
 	cpu.timer.write_div(0);
-	cpu.halt_count = CPU_STOPPED;
+	cpu.halt_state = CPU_STOPPED;
 }
 
 fn void instruction_xor_a(Cpu* cpu)
@@ -185,7 +185,7 @@ fn void instruction_halt(Cpu* cpu)
 		cpu.halt_bug = true;
 	}
 	else{
-		cpu.halt_count = CPU_HALTED;
+		cpu.halt_state = CPU_HALTED;
 	}
 }
 

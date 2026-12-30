@@ -1,9 +1,18 @@
 module emulator::cartridge;
+import emulator::memory_bank_controllers::mbc;
+import emulator::memory_bank_controllers::mbc1;
+import emulator::memory_bank_controllers::mbc3;
+import emulator::gameboy;
 import emulator::cartridge_type;
 import std::io;
 const int MAX_CARTRIDGE_SIZE = 2 * 1024 * 1024;
 faultdef INVALID_ROM_SIZE;
 faultdef UNSUPPORTED_CARTRIDGE;
+
+struct CartridgeLoadResult {
+	char[] rom;
+	bool supported;
+}
 
 struct CartridgeHeader {
 	uint entry_point;
@@ -30,6 +39,9 @@ fn ushort CartridgeHeader.global_checksum(CartridgeHeader* self)
 struct Cartridge{
 	char[MAX_CARTRIDGE_SIZE] cartridge_data;
 	CartridgeTypeInfo type_info;
+	bool supported;
+	MbcBase mbc;
+	// char ram_bank;
 	usz rom_size;
 }
 
@@ -37,8 +49,8 @@ fn CartridgeHeader* Cartridge.header(Cartridge* self)
 {
 	return (CartridgeHeader*)&self.cartridge_data[0x100];
 }
-
-fn char[]? Cartridge.read_file(Cartridge* self, String filename)
+	
+fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb)
 {
 	File file = file::open(filename, "rb")!;
 	defer (void)file.close();
@@ -62,12 +74,41 @@ fn char[]? Cartridge.read_file(Cartridge* self, String filename)
 	io::printf("Header checksum: %d\n", self.header().header_checksum);
 	io::printf("Global checksum: %d\n", self.header().global_checksum());
 
-	if (self.type_info.type != NO_MBC && self.type_info.type != MBC1) io::eprintfn("Warning: Unsupported cartridge type.");
+	if (self.type_info.type != NO_MBC && self.type_info.type != MBC1 && self.type_info.type != MBC3) io::eprintfn("Warning: Unsupported cartridge type.");
 	if (self.type_info.type == NO_MBC && size != 0x8000) return INVALID_ROM_SIZE~;
-	if (self.type_info.type == MBC1 && self.type_info.has_ram) {
-		io::eprintfn("Warning: MBC1 cartridge RAM emulation is incomplete.");
+	bool supported = false;
+
+	foreach (supported_type : cartridge_type::SUPPORTED_TYPES)
+	{
+		if (supported_type == self.header().cartridge_type)
+		{
+			supported = true;
+			break;
+		}
 	}
+
+	self.mbc = null;
+	switch(self.type_info.type){
+		case MBC1:
+			Mbc1* mbc = mem::new(Mbc1);
+			mbc.gb = gb;
+			self.mbc = mbc;
+			Mbc1.init(mbc);
+			break;
+		case MBC3:
+			Mbc3* mbc = mem::new(Mbc3);
+			mbc.gb = gb;
+			self.mbc = mbc;
+			Mbc3.init(mbc);
+			break;
+		default:
+			io::eprintfn("No MBC implementation for cartridge type: %s", self.type_info.type);
+			break;
+	}
+
+
 	if (rom.len < self.cartridge_data.len) self.cartridge_data[rom.len..] = 0;
 	self.rom_size = rom.len;
+	self.supported = supported;
 	return rom;
 }

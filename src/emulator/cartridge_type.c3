@@ -1,5 +1,9 @@
 module emulator::cartridge_type;
 
+const char[] SUPPORTED_TYPES = {
+	0x13,0x0,0x1
+};
+
 enum CartridgeType
 {
 	NO_MBC,

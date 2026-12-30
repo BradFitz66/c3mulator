@@ -53,7 +53,7 @@ fn void Timer.check_clock_edges(Timer* timer, ushort prev_sysclk){
 }
 
 fn void Timer.advance(Timer* timer, char cycles, Cpu* cpu){
-	if(cpu.halt_count == CPU_STOPPED){
+	if(cpu.halt_state == CPU_STOPPED){
 		return;
 	}
 

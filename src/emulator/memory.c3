@@ -1,11 +1,5 @@
 module emulator::memory;
-import emulator::ppu;
-import emulator::interrupts;
-import emulator::cpu;
-import emulator::cartridge;
-import emulator::cartridge_type;
-import emulator::joypad;	
-import emulator::memory_bank_controllers::mbc1;
+import emulator;
 import std::io;
 import std::core::dstring;
 
@@ -51,6 +45,7 @@ struct Memory
 	char rom_bank;
 	char rom_bank_upper;
 	char rom_banking_mode;
+	char ram_enabled;
 }
 
 
@@ -69,15 +64,33 @@ fn void Memory.load_rom_data(Memory* mem, char[] rom_data)
 	mem.rom_bank = 1;
 	mem.rom_bank_upper = 0;
 	mem.rom_banking_mode = 0;
+	mem.ram_enabled = 0;
 }
 
 fn char Memory.memory_bus_read(Memory* mem, ushort address, Cpu* cpu, bool cpu_access = true, Joypad* joypad = null){
 	switch(address){
 		case 0x0000..0x7FFF:
-			if (cpu.cartridge.type_info.type == MBC1) {
-				return mbc1::read(mem, address, cpu);
+			// switch(cpu.cartridge.type_info.type) {
+			// 	case MBC1:
+			// 		return mbc1::read(mem, address, cpu);
+			// 	case MBC3:
+			// 		// Implement MBC3 read logic here
+			// 		return mbc3::read(mem,address,cpu);
+			// 	default:
+			// 		return cpu.cartridge.cartridge_data[address];
+			// }
+			if(cpu.cartridge.mbc!=null){
+				return cpu.cartridge.mbc.read(address);
 			}
-			return cpu.cartridge.cartridge_data[address];
+			else {
+				return cpu.cartridge.cartridge_data[address];
+			}
+			
+			// if (cpu.cartridge.type_info.type == MBC1) {
+			// 	return mbc1::read(mem, address, cpu);
+			// }
+
+			// return cpu.cartridge.cartridge_data[address];
 		case 0x8000..0x9FFF:
 			if(cpu_access && ppu::lcdc_enable_lcd(cpu.ppu) && ppu::lcds_mode(cpu.ppu) == ppu::LCDS_MODE_3_DRAWING){
 				return 0xFF;
@@ -162,8 +175,8 @@ fn void Memory.memory_bus_write_word(Memory* mem, ushort address, ushort value, 
 fn void Memory.memory_bus_write_byte(Memory* mem, ushort address, char value, Cpu* cpu, Joypad* joypad = null){
 	switch(address){
 		case 0x0000..0x7FFF:
-			if (cpu.cartridge.type_info.type == MBC1) {
-				mbc1::write(mem, address, value, cpu);
+			if(cpu.cartridge.mbc != null){
+				cpu.cartridge.mbc.write(address, value);
 			}
 			return;
 		case 0x8000..0x9FFF:

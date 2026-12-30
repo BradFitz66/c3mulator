@@ -2,6 +2,7 @@ module emulator::gameboy;
 import emulator::ppu;
 import emulator::cpu;
 import emulator::cartridge;
+import emulator::cartridge_type;
 import emulator::joypad;
 import emulator::memory;
 import emulator::timer;
@@ -82,8 +83,8 @@ fn void GameBoy.update_state(GameBoy* gb)
 
 fn bool? GameBoy.load_cartridge(GameBoy* gb, String filename)
 {
-	Cartridge* cartridge = mem::alloc(Cartridge);
-	if (catch err = cartridge.read_file(filename))
+	Cartridge* cartridge = mem::new(Cartridge);
+	if (catch err = cartridge.read_file(filename,gb))
 	{
 		free(cartridge);
 		io::printfn("Could not load cartridge: %s", err);
@@ -101,5 +102,6 @@ fn bool? GameBoy.load_cartridge(GameBoy* gb, String filename)
 	gb.cpu.reset();
 	gb.ppu.reset();
 	gb.rom_loaded = true;
+	
 	return true;
 }
