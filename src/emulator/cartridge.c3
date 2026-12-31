@@ -1,8 +1,5 @@
 module emulator::cartridge;
-import emulator::memory_bank_controllers::mbc5;
-import emulator::memory_bank_controllers::mbc;
-import emulator::memory_bank_controllers::mbc1;
-import emulator::memory_bank_controllers::mbc3;
+import emulator::memory_bank_controllers;
 import emulator::gameboy;
 import emulator::cartridge_type;
 import emulator::app;
@@ -105,6 +102,13 @@ fn char[]? Cartridge.read_file(Cartridge* self, String filename, GameBoy* gb) =>
 		self.mbc = null;
 	}
 	switch(self.type_info.type){
+		case NO_MBC:
+			NoMbc* mbc = mem::new(NoMbc);
+			mbc.gb = gb;
+			self.mbc = mbc;
+			NoMbc.init(mbc);
+			self.mbc.load_sram(sram_path)!;
+			break;
 		case MBC1:
 			Mbc1* mbc = mem::new(Mbc1);
 			mbc.gb = gb;

@@ -1,6 +1,7 @@
 
 
 module emulator::imgui::debugger;
+import emulator::apu;
 import emulator::memory_bank_controllers;
 import emulator::cartridge_type;
 import emulator::instructions;
@@ -106,6 +107,7 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 		}
 		imgui::endChild(ui); 
 		any mbc = gb.cartridge.mbc;
+		
 		switch(gb.cartridge.mbc.get_type()){
 			case MbcType.MBC1:
 				imgui::text(ui, string::format(tmem, "MBC1"));
@@ -223,6 +225,26 @@ fn void Debugger.draw(Debugger* dbg, imgui::Context* ui, GameBoy* gb){
 		}
 		imgui::endChild(ui);
 		imgui::separator(ui);
+		if(imgui::beginChild(ui, "APU", 0, 100, {})) {
+			imgui::text(ui, "APU");
+			Apu* apu = gb.cpu.apu;
+			imgui::text(ui, string::format(tmem, "Power Status: 0x%x"     , apu.power_status     ()));
+			imgui::text(ui, string::format(tmem, "SQ1 DAC Power: 0x%x"    , apu.sq1_dac_power    ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Env Volume: 0x%x"   , apu.sq1_env_volume   ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Sweep Period: 0x%x" , apu.sq1_sweep_period ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Sweep Negate: 0x%x" , apu.sq1_sweep_negate ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Sweep Shift: 0x%x"  , apu.sq1_sweep_shift  ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Duty: 0x%x"         , apu.sq1_duty         ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Length Load: 0x%x"  , apu.sq1_length_load  ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Length Enable: 0x%x", apu.sq1_length_enable()));
+			imgui::text(ui, string::format(tmem, "SQ1 Env Add: 0x%x"      , apu.sq1_env_add      ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Env Period: 0x%x"   , apu.sq1_env_period   ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Freq Lo: 0x%x"      , apu.sq1_freq_lo      ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Freq Hi: 0x%x"      , apu.sq1_freq_hi      ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Freq: 0x%x"         , apu.sq1_freq         ()));
+			imgui::text(ui, string::format(tmem, "SQ1 Trigger: 0x%x"      , apu.sq1_trigger      ()));
+		}
+		imgui::endChild(ui);
 		if (dbg.header_info) {
 			if (imgui::collapsingHeader(ui, "Cartridge Header Info", {.default_open = false})) {
 				String title    = (String)&dbg.header_info.title;

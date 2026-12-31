@@ -7,6 +7,7 @@ struct MenuBar
 	bool save_state;
 	bool load_state;
 	bool file_dialog_open;
+	bool settings_open;
 }
 
 
@@ -17,8 +18,8 @@ fn void MenuBar.draw(MenuBar* menubar, imgui::Context* ui){
 		menubar.open_file=imgui::menuItem(ui, "Open ROM", "", null, true);
 		menubar.save_state=imgui::menuItem(ui, "Save State", "", null, true);
 		menubar.load_state=imgui::menuItem(ui, "Load State", "", null, true);
-
 		imgui::endMenu(ui);
 	}
+	menubar.settings_open=imgui::menuItem(ui, "Settings", "", null, true);
 	imgui::endMainMenuBar(ui);
 }

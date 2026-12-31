@@ -62,15 +62,17 @@ fn void Memory.load_rom_data(Memory* mem, char[] rom_data)
 fn char Memory.memory_bus_read(Memory* mem, ushort address, Cpu* cpu, bool cpu_access = true, Joypad* joypad = null){
 	switch(address){
 		case 0x0000..0x7FFF:
-			if(cpu.cartridge.mbc!=null){
+			if(cpu.cartridge.mbc!=null && cpu.cartridge.mbc.get_type() != MbcType.NONE){
 				return cpu.cartridge.mbc.read(address);
 			}
-			else {
+			else if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() == MbcType.NONE || cpu.cartridge.mbc == null){
 				return cpu.cartridge.cartridge_data[address];
 			}
 		case 0xA000..0xBFFF:
-			if(cpu.cartridge.mbc != null){
+			if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() != MbcType.NONE){
 				return cpu.cartridge.mbc.read(address);
+			}else if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() == MbcType.NONE){
+				return cpu.cartridge.cartridge_data[address];
 			}
 			break;
 		case 0x8000..0x9FFF:
@@ -94,6 +96,8 @@ fn char Memory.memory_bus_read(Memory* mem, ushort address, Cpu* cpu, bool cpu_a
 			return mem.data[address - 0x2000];
 		case 0xFF00:
 			return (joypad ? joypad : cpu.joypad).read(cpu);
+		case 0xFF10..0xFF3F:
+			return cpu.apu.read(address, mem);
 		case 0xFF03:
 			return 0xFF;
 		case 0xFF04:
@@ -157,13 +161,16 @@ fn void Memory.memory_bus_write_word(Memory* mem, ushort address, ushort value, 
 fn void Memory.memory_bus_write_byte(Memory* mem, ushort address, char value, Cpu* cpu, Joypad* joypad = null){
 	switch(address){
 		case 0x0000..0x7FFF:
-			if(cpu.cartridge.mbc != null){
+			if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() != MbcType.NONE){
 				cpu.cartridge.mbc.write(address, value);
 			}
+			// Without a bank controller, ROM is read-only.
 			return;
 		case 0xA000..0xBFFF:
-			if(cpu.cartridge.mbc != null){
+			if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() != MbcType.NONE){
 				cpu.cartridge.mbc.write(address, value);
+			}else if(cpu.cartridge.mbc != null && cpu.cartridge.mbc.get_type() == MbcType.NONE || cpu.cartridge.mbc == null){
+				cpu.cartridge.cartridge_data[address] = value;
 			}
 			return;
 		case 0x8000..0x9FFF:
@@ -183,6 +190,10 @@ fn void Memory.memory_bus_write_byte(Memory* mem, ushort address, char value, Cp
 		case 0xFF00:
 			(joypad ? joypad : cpu.joypad).write(value, cpu);
 			return;
+		case 0xFF02:
+			if(value == 0x81) cpu.serial_out.append_char(mem.data[0xFF01]);
+			break;
+
 		case 0xFF04:
 			cpu.timer.write_div(value);
 			return;
@@ -195,9 +206,8 @@ fn void Memory.memory_bus_write_byte(Memory* mem, ushort address, char value, Cp
 		case 0xFF07:
 			cpu.timer.write_tac(value);
 			return;
-		case 0xFF02:
-			if(value == 0x81) cpu.serial_out.append_char(mem.data[0xFF01]);
-			break;
+		case 0xFF10..0xFF3F:
+			return cpu.apu.write(address, value, mem);
 		case 0xFF0F:
 			interrupts::interrupt_flag_write(cpu, value);
 			return;

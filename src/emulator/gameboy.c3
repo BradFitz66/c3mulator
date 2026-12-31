@@ -57,6 +57,7 @@ fn void GameBoy.destroy(GameBoy* gb)
 		gb.cpu.breakpoints.free();
 		mem::free(gb.cpu.memory);
 		mem::free(gb.cpu.timer);
+		mem::free(gb.cpu.apu);
 		mem::free(gb.cpu);
 	}
 	mem::free(gb.ppu);
@@ -154,6 +155,7 @@ fn bool? GameBoy.load_cartridge(GameBoy* gb, String filename)
 	gb.cpu.memory.load_rom_data(&gb.cartridge.cartridge_data);
 	gb.cpu.reset();
 	gb.ppu.reset();
+	gb.cpu.apu.reset(gb.cpu.memory);
 	gb.rom_loaded = true;
 	
 	return true;

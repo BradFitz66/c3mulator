@@ -4,7 +4,9 @@ import emulator::memory;
 import emulator::cpu;
 import emulator::gameboy;
 import emulator::app::gfx;
+import emulator::apu;
 import emulator::ppu;
+import emulator::imgui::settings;
 import emulator::imgui::debugger;
 import emulator::imgui::menubar;
 import sdl3;
@@ -52,6 +54,7 @@ enum AppFileStatus{
 }
 
 struct App{
+	Settings* settings;
 	bool running;
 	bool stepping;
 	bool opening_rom;
@@ -74,7 +77,7 @@ struct App{
 }
 
 fn AppStatus App.init(App* app){
-	if (sdl3::init({.video = true, .events = true}) == false) {
+	if (sdl3::init({.video = true, .events = true, .audio = true}) == false) {
 		return APP_ERROR;
 	}
 	app.dialog_failure_event = sdl3::registerEvents(1);
@@ -97,6 +100,8 @@ fn AppStatus App.init(App* app){
 	app.stepping = true;
 	app.debugger = mem::new(Debugger);
 	app.menubar = mem::new(MenuBar);
+	app.settings = mem::new(Settings);
+	app.load_settings();
 	app.gb = mem::new(GameBoy).init();
 	app.exe_path = (ZString)sdl3::getBasePath();
 	app.debugger.init(&app.gb.cpu.memory.data, app.gb.cpu.memory.data.len, app.gb.cpu, null);
@@ -113,8 +118,8 @@ fn AppStatus App.init(App* app){
 	app.no_resource_path = !io::path::exists(app_path);
 	io::printfn("Resources: %d", app.no_resource_path);
 	
-
-
+	sdl3::setAudioStreamGain(app.gb.cpu.apu.audio_stream, app.settings.volume);
+	
 
 	return APP_OK;
 }
@@ -141,6 +146,9 @@ fn void App.shutdown(App* app){
 	}
 	mem::free(app.menubar);
 	app.menubar = null;
+	app.save_settings();
+	mem::free(app.settings);
+	app.settings = null;
 	if (app.gb) {
 		app.gb.destroy();
 		app.gb = null;
@@ -270,6 +278,11 @@ fn AppStatus App.update(App* app){
 		app.last_update = now;
 		app.cycle_budget = 0;
 		return APP_OK;
+	}
+
+	if(app.settings.volume_changed){
+		sdl3::setAudioStreamGain(app.gb.cpu.apu.audio_stream, app.settings.volume);
+		io::printf("Volume changed to %f\n", app.settings.volume);
 	}
 
 	app.cycle_budget += (double)(long)(now - app.last_update) * CPU_CYCLES_PER_NANOSECOND;
@@ -453,6 +466,25 @@ fn void dialog_dispatch_failed(App* app) {
 	}
 }
 
+fn void App.load_settings(App* app){
+	//Check for file existence before attempting to read. If the file does not exist, create it with default settings.
+	if (!file::exists("settings.cfg")) {
+		app.save_settings();
+	}
+	File file = file::open("settings.cfg", "rb")!!;
+	defer file.close()!!;
+	file.read(((char*)app.settings)[:Settings::size])!!;
+	app.settings.settings_open = false;
+}
+
+fn void App.save_settings(App* app){
+	if (!app.settings) return;
+	// Save settings to a file or persistent storage here
+	File file = file::open("settings.cfg", "wb")!!;
+	defer file.close()!!;
+	file.write(((char*)app.settings)[:Settings::size])!!;
+}
+
 
 fn AppStatus App.render(App* app){
 	if (!app.renderer || !app.ui || !app.gfx || !app.gfx.texture) {
@@ -498,6 +530,9 @@ fn AppStatus App.render(App* app){
 		imgui::setNextWindowDockID(app.ui, dockspace);
 		app.debugger.draw(app.ui, app.gb);
 	}
+	if (app.settings) {
+		app.settings.draw(app.ui);
+	}
 	if (app.menubar) {
 		imgui::setNextWindowDockID(app.ui, dockspace);
 		app.menubar.draw(app.ui);
@@ -505,6 +540,10 @@ fn AppStatus App.render(App* app){
 			app.menubar.open_file = false;
 			app.file_status = APP_OPENING_ROM;
 			sdl3::showOpenFileDialog(&open_file_callback, app, app.window, &rom_filters, 2, app.exe_path, false);
+		}
+		if(app.menubar.settings_open) {
+			app.menubar.settings_open = false;
+			app.settings.settings_open = true;
 		}
 		if(app.gb.rom_loaded){
 			if(app.menubar.save_state && app.file_status == APP_NORMAL) {

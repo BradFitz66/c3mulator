@@ -8,6 +8,7 @@ import emulator::interrupts;
 import emulator::memory;
 import emulator::joypad;
 import emulator::imgui::memory_editor;
+import emulator::apu;
 import std::collections;
 import std::io::file;
 import std::core::mem;
@@ -68,6 +69,7 @@ struct Cpu
 	Cartridge* cartridge;
 	Memory* memory;
 	Timer* timer;
+	Apu* apu;
 	Ppu* ppu;
 	Joypad* joypad;
 }
@@ -108,7 +110,8 @@ fn Cpu* Cpu.init(Cpu* cpu)
 	cpu.interrupt_enable_ime_delay = 0;
 	cpu.master_interrupts_enabled = false;
 	cpu.memory = mem::new(Memory).init();
-	cpu.timer = mem::new(Timer).init();
+	cpu.timer = mem::new(Timer).init(cpu);
+	cpu.apu = mem::new(Apu).init(cpu.memory);
 
 	return cpu;
 }
@@ -217,6 +220,7 @@ fn void Cpu.advance_clocks(Cpu* cpu, char clocks)
 {
 	cpu.timer.advance(clocks, cpu);
 	cpu.ppu.advance_clocks(clocks);
+	cpu.apu.tick(clocks);
 	cpu.cpu_clocks += clocks;
 
 	if(cpu.interrupt_enable_ime_delay > 0){

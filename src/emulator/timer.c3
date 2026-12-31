@@ -19,15 +19,16 @@ struct Timer
 	ushort interrupt_sysclk;
 	char interrupt_delay;
 	bool reload_cycle;
+	Cpu* cpu;
 }
 
-fn Timer* Timer.init(Timer* timer){
+fn Timer* Timer.init(Timer* timer, Cpu* cpu){
 	timer.registers = 0;
 	timer.interrupt_sysclk = 0xABCC;
 	timer.div = 0xAB;
 	timer.interrupt_delay = 0;
 	timer.reload_cycle = false;
-
+	timer.cpu = cpu;
 	return timer;
 }
 
@@ -44,7 +45,7 @@ fn void Timer.check_clock_edges(Timer* timer, ushort prev_sysclk){
 
 	char div_bit_4_now = (char)memory::check_bit(timer.div, 4);
 	if (div_bit_4_prev == 1 && div_bit_4_now == 0) {
-		// Probably not going to do APU emulation
+		timer.cpu.apu.counter_tick();
 	}
 
 	if (timer_signal(prev_sysclk, timer.tac) && !timer_signal(timer.interrupt_sysclk, timer.tac)) {
