@@ -204,18 +204,12 @@ fn void Ppu.check_line_compare(Ppu* self){
 		self.stat_signal = false;
 		return;
 	}
-	if (self.lcd_registers.line == self.lcd_registers.line_compare){
-		memory::@change_bit(self.lcd_registers.status, 1, 2);
-		if((self.lcd_registers.line == self.lcd_registers.line_compare && lcds_line_compare_equals_line_interrupt_enable(self))){
-			interrupts::interrupt_raise_flag(self.cpu, InterruptFlags.LCD_STAT);
-		}
-	}
-	else{
-		memory::@change_bit(self.lcd_registers.status, 0, 2);
-	}
+	char coincidence = self.lcd_registers.line == self.lcd_registers.line_compare ? 1 : 0;
+	memory::@change_bit(self.lcd_registers.status, coincidence, 2);
 	self.check_stat_signal();
 }
 
+// All STAT sources share one line; the interrupt fires only on its rising edge.
 fn void Ppu.check_stat_signal(Ppu* self){
 	if(lcdc_enable_lcd(self) == 0){
 		self.stat_signal = false;
@@ -224,8 +218,9 @@ fn void Ppu.check_stat_signal(Ppu* self){
 	char mode = (char)lcds_mode(self);
 	bool signal = (mode == LCDS_MODE_0_HBLANK     && lcds_mode_0_state_interrupt_enable(self)==1) ||
 				  (mode == LCDS_MODE_1_VBLANK     && lcds_mode_1_state_interrupt_enable(self)==1) ||
-				  (mode == LCDS_MODE_2_OAM_SEARCH && lcds_mode_2_state_interrupt_enable(self)==1);
-	if(signal && self.lcd_registers.line == self.lcd_registers.line_compare)
+				  (mode == LCDS_MODE_2_OAM_SEARCH && lcds_mode_2_state_interrupt_enable(self)==1) ||
+				  (lcds_coincidence_flag(self)==1 && lcds_line_compare_equals_line_interrupt_enable(self)==1);
+	if(signal && !self.stat_signal)
 	{
 		interrupts::interrupt_raise_flag(self.cpu, InterruptFlags.LCD_STAT);
 	}

@@ -17,7 +17,7 @@ struct GameBoyState{
 	Memory memory;
 	CpuState cpu;
 	PpuState ppu;
-	Timer timer;
+	TimerState timer;
 	bool halted;
 }
 
@@ -83,7 +83,7 @@ fn void GameBoy.load_from_state(GameBoy* gb){
 	gb.cpu.state = state.cpu;
 	gb.cpu.hit_breakpoint = false;
 	gb.cpu.breakpoint_bypass_pending = false;
-	*gb.cpu.timer = state.timer;
+	gb.cpu.timer.state = state.timer;
 	gb.halted = state.halted;
 	gb.rom_loaded = true;
 	gb.ppu.state = state.ppu;
@@ -97,7 +97,7 @@ fn void GameBoy.update_state(GameBoy* gb)
 	state.watermark = emulator::APP_WATERMARK;
 	state.cpu = gb.cpu.state;
 	state.ppu = gb.ppu.state;
-	state.timer = *gb.cpu.timer;
+	state.timer = gb.cpu.timer.state;
 	state.halted = gb.halted;
 }
 

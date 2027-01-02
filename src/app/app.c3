@@ -119,7 +119,7 @@ fn AppStatus App.init(App* app){
 	io::printfn("Resources: %d", app.no_resource_path);
 	
 	sdl3::setAudioStreamGain(app.gb.cpu.apu.audio_stream, app.settings.volume);
-	
+
 
 	return APP_OK;
 }
@@ -161,50 +161,50 @@ fn void App.shutdown(App* app){
 
 fn AppStatus App.handle_key_down(App* app, SdlScancode scancode){
 	switch(scancode){
-		case sdl3::SdlScancode.ESCAPE:
+		case ESCAPE:
 			if (app.file_status != APP_NORMAL) {
 				app.quit_after_dialog = true;
 				return APP_OK;
 			}
 			app.running = false;
 			return APP_QUIT;
-		case sdl3::SdlScancode.P:
+		case P:
 			app.stepping = !app.stepping;
 			app.debugger.stepping = app.stepping;
 			app.last_update = clock::now();
 			app.cycle_budget = 0;
 			if (!app.stepping) app.gb.cpu.resume_from_breakpoint();
 			break;
-		case sdl3::SdlScancode.N:
+		case N:
 			if(app.stepping && app.gb.rom_loaded){
 				app.gb.cpu.resume_from_breakpoint();
 				app.gb.cpu.tick(app.gb);
 				if (!app.gb.cpu.hit_breakpoint) io::printf("Ticked CPU one cycle\n");
 			}
 			break;
-		case sdl3::SdlScancode.W:
+		case W:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, true);
 			break;
-		case sdl3::SdlScancode.S:
+		case S:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, true);
 			break;
-		case sdl3::SdlScancode.A:
+		case A:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, true);
 			break;
-		case sdl3::SdlScancode.D:	
+		case D:	
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, true);
 			break;
 		//Left shift
-		case sdl3::SdlScancode.LSHIFT:
+		case LSHIFT:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, false);
 			break;
-		case sdl3::SdlScancode.SPACE:
+		case SPACE:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, false);
 			break;
-		case sdl3::SdlScancode.Z:
+		case Z:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, false);
 			break;
-		case sdl3::SdlScancode.X:
+		case X:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, true, false);
 			break;
 	}
@@ -213,28 +213,28 @@ fn AppStatus App.handle_key_down(App* app, SdlScancode scancode){
 
 fn AppStatus App.handle_key_up(App* app, SdlScancode scancode){
 	switch(scancode){
-		case sdl3::SdlScancode.W:
+		case W:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, true);
 			break;
-		case sdl3::SdlScancode.S:
+		case S:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, true);
 			break;
-		case sdl3::SdlScancode.A:
+		case A:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, true);
 			break;
-		case sdl3::SdlScancode.D:
+		case D:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, true);
 			break;
-		case sdl3::SdlScancode.LSHIFT:
+		case LSHIFT:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, false);
 			break;
-		case sdl3::SdlScancode.SPACE:
+		case SPACE:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, false);
 			break;
-		case sdl3::SdlScancode.Z:
+		case Z:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, false);
 			break;
-		case sdl3::SdlScancode.X:
+		case X:
 			app.gb.joypad.on_button_pressed(app.gb.cpu, (char)scancode, false, false);
 			break;
 	}
@@ -257,10 +257,10 @@ fn AppStatus App.handle_event(App* app){
 			app.running = false;
 			return APP_QUIT;
 		}
-		if(event.type == sdl3::SdlEventType.KEY_DOWN){
+		if(event.type == KEY_DOWN){
 			return app.handle_key_down(event.key.scancode);
 		}
-		if(event.type == sdl3::SdlEventType.KEY_UP){
+		if(event.type == KEY_UP){
 			return app.handle_key_up(event.key.scancode);
 		}
 		imgui::processEvent(app.ui, &event);
@@ -381,10 +381,6 @@ fn void open_file_on_main_thread(void* userdata) {
 
 					File file = file::open(file_name, "rb")!!;
 					defer file.close()!!;
-					if (file.size()!! != GameBoyState::size) {
-						io::eprintfn("Invalid save state size: %s", file_name);
-						break;
-					}
 					GameBoyState* loaded_state = mem::new(GameBoyState);
 					defer mem::free(loaded_state);
 					char[] raw_data = ((char*)loaded_state)[:GameBoyState::size];
@@ -401,6 +397,7 @@ fn void open_file_on_main_thread(void* userdata) {
 		}
 	}
 }
+
 
 fn void save_file_on_main_thread(void* userdata) {
 	DialogResult* result = (DialogResult*)userdata;
@@ -431,7 +428,7 @@ fn void save_file_on_main_thread(void* userdata) {
 
 					File file = file::open(file_name, "wb")!!;
 					defer file.close()!!;
-					file.write(raw_data)!!;
+					file.write(raw_data)!!;				
 				};
 				break;
 			default:
@@ -439,11 +436,12 @@ fn void save_file_on_main_thread(void* userdata) {
 		}
 	}
 }
-
+/*
+File dialog callbacks appear to be usually dispatched on a thread separate to the main, which can cause issues when interacting with the main application state, especially imgui.
+*/
 fn void open_file_callback(void* userdata, char** filelist, int filter) {
 	if (!filelist) sdl3::logError((int)sdl3::SdlLogCategory.APPLICATION, "Open dialog failed: %s", sdl3::getError());
 	DialogResult result = { (App*)userdata, filelist, filter };
-	// Wait so SDL's file list and the stack-allocated result remain valid.
 	if (!sdl3::runOnMainThread(&open_file_on_main_thread, &result, true)) {
 		dialog_dispatch_failed(result.app);
 	}
@@ -467,7 +465,6 @@ fn void dialog_dispatch_failed(App* app) {
 }
 
 fn void App.load_settings(App* app){
-	//Check for file existence before attempting to read. If the file does not exist, create it with default settings.
 	if (!file::exists("settings.cfg")) {
 		app.save_settings();
 	}
@@ -510,7 +507,6 @@ fn AppStatus App.render(App* app){
 		imgui::image(app.ui, app.gfx.texture, ppu::SCREEN_WIDTH * ppu::RENDER_SCALE, ppu::SCREEN_HEIGHT * ppu::RENDER_SCALE);
 	}
 	imgui::end(app.ui);
-	//This (atleast to my understanding) avoids a crash if you try to open a popup in the file callback (callback seems to run on separate thread)
 	if (app.after_opening_rom) {
 		app.after_opening_rom = false;
 		if (app.gb.cartridge && !app.gb.cartridge.supported) {
@@ -564,7 +560,7 @@ fn AppStatus App.render(App* app){
 		imgui::openPopup(app.ui, "no_resource_path_popup");
 	}
 	if (imgui::beginPopup(app.ui, "no_resource_path_popup")) {
-		imgui::text(app.ui, "Resources folder not found, save files may not load.");
+		imgui::text(app.ui, "Resources folder not found next to the executable, save files may not load.");
 		imgui::endPopup(app.ui);
 	}
 

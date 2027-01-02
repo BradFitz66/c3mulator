@@ -1,20 +1,22 @@
 module emulator::apu;
-import std::io;
 import emulator::memory;
+import std::math;
+import std::io;
 import sdl3;
 
 macro to_float_sample(sample) => (((float)sample/15) * -2.0f)+1.0f;
 const ushort   APU_SAMPLE_RATE           = 48000;
-const uint     APU_CLOCK_RATE            = 4_194_304; // rate at which tick() steps
+const uint     APU_CLOCK_RATE            = 4_194_304; 
 const ushort   APU_OUT_SAMPLES_PER_FRAME = APU_SAMPLE_RATE / 60;
-const int      APU_MAX_QUEUED_BYTES      = APU_SAMPLE_RATE / 10 * 2 * float::size; // 100ms of stereo audio
-const int      APU_CUSHION_CHUNKS        = 3; // ~50ms of silence
+const int      APU_MAX_QUEUED_BYTES      = APU_SAMPLE_RATE / 10 * 2 * float::size;
+const int      APU_CUSHION_CHUNKS        = 3; 
 const char[32] APU_SQ1_DUTY_CYCLES = {
 	0, 0, 0, 0, 0, 0, 0, 1,
 	1, 0, 0, 0, 0, 0, 0, 1,
 	1, 0, 0, 0, 0, 1, 1, 1,
 	0, 1, 1, 1, 1, 1, 1, 0,
 };
+const char[4] APU_WAVE_VOLUME_SHIFTS = {4,0,1,2};
 
 const char[5] READ_OR_TABLE_NR1 = {0x80, 0x3F, 0x00, 0xFF, 0xBF};
 const char[5] READ_OR_TABLE_NR2 = {0xFF, 0x3F, 0x00, 0xFF, 0xBF};
@@ -24,7 +26,7 @@ const char[3] READ_OR_TABLE_NR5 = {0x0 , 0x0 , 0x70            };
 
 
 
-//Corresponds to memory values 0xFF10 -  
+//Corresponds to memory values 0xFF10 - 0xFF14 for NR1-NR5
 struct ApuRegisters{
 	char[5] nr1;
 	char[5] nr2;
@@ -53,13 +55,21 @@ struct Apu {
 	char sq2_sample_latest;
 	char sq2_length_counter;
 
+
+	char wave_sample_latest;
+
 	char[16] wave_table;
 	ushort sq1_freq_counter;
 	ushort sq2_freq_counter;
 	ushort sq1_sweep_freq;
 	ushort sq2_sweep_freq;
+	ushort wave_freq_counter;
+	ushort wave_length_counter;
 	ushort out_sample_latest;
 	ushort out_samples_index;
+	ushort wave_position;
+
+	
 
 	float[APU_OUT_SAMPLES_PER_FRAME*2] out_samples;
 	uint out_accum;
@@ -71,46 +81,60 @@ macro char Apu.volume_right(Apu* apu) => (apu.regs.nr5[0] & 0b00000111);
 
 macro char Apu.status_sq1  (Apu* apu) => (apu.regs.nr5[2] & 0b00000001);
 macro char Apu.status_sq2  (Apu* apu) => (apu.regs.nr5[2] & 0b00000010) >> 1;
+macro char Apu.status_wave (Apu* apu) => (apu.regs.nr5[2] & 0b00000100) >> 2;
 macro char Apu.enable_sq1_left (Apu* apu) => (apu.regs.nr5[1] & 0b00010000)>>4;
 macro char Apu.enable_sq1_right(Apu* apu) => (apu.regs.nr5[1] & 0b00000001);
-macro char Apu.enable_sq2_left (Apu* apu) => (apu.regs.nr5[1] & 0b00100000)>>5;
 macro char Apu.enable_sq2_right(Apu* apu) => (apu.regs.nr5[1] & 0b00000010) >> 1;
+macro char Apu.enable_sq2_left (Apu* apu) => (apu.regs.nr5[1] & 0b00100000)>>5;
+macro char Apu.enable_wave_left (Apu* apu) => (apu.regs.nr5[1] & 0b01000000)>>6;
+macro char Apu.enable_wave_right(Apu* apu) => (apu.regs.nr5[1] & 0b00000100) >> 2;
 
 
 macro char Apu.power_status(Apu* apu) => (apu.regs.nr5[2] >> 7);
 
-macro bool Apu.sq1_dac_power     (Apu* apu) => (apu.regs.nr1[2] & 0b11111000) != 0;
-macro char Apu.sq1_env_volume    (Apu* apu) => (apu.regs.nr1[2] >>4);
-macro char Apu.sq1_sweep_period  (Apu* apu) => (apu.regs.nr1[0] & 0b01110000) >> 4;
-macro char Apu.sq1_sweep_negate  (Apu* apu) => (apu.regs.nr1[0] & 0b00001000) >> 3;
-macro char Apu.sq1_sweep_shift   (Apu* apu) => (apu.regs.nr1[0] & 0b00000111);
-macro char Apu.sq1_duty          (Apu* apu) => (apu.regs.nr1[1] & 0b11000000) >> 6;
-macro char Apu.sq1_length_load   (Apu* apu) => (apu.regs.nr1[1] & 0b00111111);
-macro char Apu.sq1_length_enable (Apu* apu) => (apu.regs.nr1[4] & 0b01000000) >> 6;
-macro char Apu.sq1_env_add       (Apu* apu) => (apu.regs.nr1[2] & 0b00001000) >> 3;
-macro char Apu.sq1_env_period    (Apu* apu) => (apu.regs.nr1[2] & 0b00000111);
-macro char Apu.sq1_freq_lo       (Apu* apu) => (apu.regs.nr1[3]);
-macro char Apu.sq1_freq_hi       (Apu* apu) => (apu.regs.nr1[4] & 0b00000111);
-macro ushort Apu.sq1_freq        (Apu* apu) => (ushort)(((ushort)apu.sq1_freq_hi() << 8) | (ushort)apu.sq1_freq_lo());
-macro char Apu.sq1_trigger       (Apu* apu) => (apu.regs.nr1[4] >> 7);
+macro bool Apu.sq1_dac_power      (Apu* apu) => (apu.regs.nr1[2] & 0b11111000) != 0;
+macro char Apu.sq1_env_volume     (Apu* apu) => (apu.regs.nr1[2] >>4);
+macro char Apu.sq1_sweep_period   (Apu* apu) => (apu.regs.nr1[0] & 0b01110000) >> 4;
+macro char Apu.sq1_sweep_negate   (Apu* apu) => (apu.regs.nr1[0] & 0b00001000) >> 3;
+macro char Apu.sq1_sweep_shift    (Apu* apu) => (apu.regs.nr1[0] & 0b00000111);
+macro char Apu.sq1_duty           (Apu* apu) => (apu.regs.nr1[1] & 0b11000000) >> 6;
+macro char Apu.sq1_length_load    (Apu* apu) => (apu.regs.nr1[1] & 0b00111111);
+macro char Apu.sq1_length_enable  (Apu* apu) => (apu.regs.nr1[4] & 0b01000000) >> 6;
+macro char Apu.sq1_env_add        (Apu* apu) => (apu.regs.nr1[2] & 0b00001000) >> 3;
+macro char Apu.sq1_env_period     (Apu* apu) => (apu.regs.nr1[2] & 0b00000111);
+macro char Apu.sq1_freq_lo        (Apu* apu) => (apu.regs.nr1[3]);
+macro char Apu.sq1_freq_hi        (Apu* apu) => (apu.regs.nr1[4] & 0b00000111);
+macro ushort Apu.sq1_freq         (Apu* apu) => (ushort)(((ushort)apu.sq1_freq_hi() << 8) | (ushort)apu.sq1_freq_lo());
+macro char Apu.sq1_trigger        (Apu* apu) => (apu.regs.nr1[4] >> 7);
 
-macro char Apu.sq2_env_volume    (Apu* apu) => (apu.regs.nr2[2] >>4);
-macro char Apu.sq2_duty          (Apu* apu) => (apu.regs.nr2[1] & 0b11000000) >> 6;
-macro char Apu.sq2_length_load   (Apu* apu) => (apu.regs.nr2[1] & 0b00111111);
-macro char Apu.sq2_length_enable (Apu* apu) => (apu.regs.nr2[4] & 0b01000000) >> 6;
-macro char Apu.sq2_env_add       (Apu* apu) => (apu.regs.nr2[2] & 0b00001000) >> 3;
-macro char Apu.sq2_env_period    (Apu* apu) => (apu.regs.nr2[2] & 0b00000111);
-macro char Apu.sq2_freq_lo       (Apu* apu) => (apu.regs.nr2[3]);
-macro char Apu.sq2_freq_hi       (Apu* apu) => (apu.regs.nr2[4] & 0b00000111);
-macro ushort Apu.sq2_freq        (Apu* apu) => (ushort)(((ushort)apu.sq2_freq_hi() << 8) | (ushort)apu.sq2_freq_lo());
-macro char Apu.sq2_trigger       (Apu* apu) => (apu.regs.nr2[4] >> 7);
+macro bool Apu.sq2_dac_power      (Apu* apu) => (apu.regs.nr2[2] & 0b11111000) != 0;
+macro char Apu.sq2_env_volume     (Apu* apu) => (apu.regs.nr2[2] >>4);
+macro char Apu.sq2_duty           (Apu* apu) => (apu.regs.nr2[1] & 0b11000000) >> 6;
+macro char Apu.sq2_length_load    (Apu* apu) => (apu.regs.nr2[1] & 0b00111111);
+macro char Apu.sq2_length_enable  (Apu* apu) => (apu.regs.nr2[4] & 0b01000000) >> 6;
+macro char Apu.sq2_env_add        (Apu* apu) => (apu.regs.nr2[2] & 0b00001000) >> 3;
+macro char Apu.sq2_env_period     (Apu* apu) => (apu.regs.nr2[2] & 0b00000111);
+macro char Apu.sq2_freq_lo        (Apu* apu) => (apu.regs.nr2[3]);
+macro char Apu.sq2_freq_hi        (Apu* apu) => (apu.regs.nr2[4] & 0b00000111);
+macro ushort Apu.sq2_freq         (Apu* apu) => (ushort)(((ushort)apu.sq2_freq_hi() << 8) | (ushort)apu.sq2_freq_lo());
+macro char Apu.sq2_trigger        (Apu* apu) => (apu.regs.nr2[4] >> 7);
+
+macro char Apu.wave_dac_power        (Apu* apu) => (apu.regs.nr3[0] & 0b10000000) >> 7;
+macro char Apu.wave_length_load      (Apu* apu) => (apu.regs.nr3[1]);
+macro char Apu.wave_volume_code      (Apu* apu) => (apu.regs.nr3[2] & 0b01100000) >> 5;
+macro char Apu.wave_trigger          (Apu* apu) => (apu.regs.nr3[4] >> 7);
+macro char Apu.wave_length_enable    (Apu* apu) => (apu.regs.nr3[4] & 0b01000000) >> 6;
+macro char Apu.wave_freq_hi          (Apu* apu) => (apu.regs.nr3[4] & 0b00000111);
+macro char Apu.wave_freq_lo          (Apu* apu) => (apu.regs.nr3[3]);
+macro ushort Apu.wave_freq           (Apu* apu) => (ushort)(((ushort)apu.wave_freq_hi() << 8) | (ushort)apu.wave_freq_lo());
+macro void Apu.set_wave_trigger      (Apu* apu, char value) => (apu.regs.nr3[4] = ((apu.regs.nr3[4] & 0b01111111) | ((value << 7))));
 
 
-macro void Apu.set_sq1_trigger    (Apu* apu, char value) => (apu.regs.nr1[4] = ((apu.regs.nr1[4] & 0b01111111) | ((value << 7))));
-macro void Apu.set_sq2_trigger    (Apu* apu, char value) => (apu.regs.nr2[4] = ((apu.regs.nr2[4] & 0b01111111) | ((value << 7))));
-macro void Apu.set_apu_status_sq1 (Apu* apu, char value) => (apu.regs.nr5[2] = ((apu.regs.nr5[2] & 0b11111110) | ( value      )));
-macro void Apu.set_apu_status_sq2 (Apu* apu, char value) => (apu.regs.nr5[2] = ((apu.regs.nr5[2] & 0b11111101) | ((value) << 1)));
-
+macro void Apu.set_sq1_trigger     (Apu* apu, char value) => (apu.regs.nr1[4] = ((apu.regs.nr1[4] & 0b01111111) | ((value << 7))));
+macro void Apu.set_sq2_trigger     (Apu* apu, char value) => (apu.regs.nr2[4] = ((apu.regs.nr2[4] & 0b01111111) | ((value << 7))));
+macro void Apu.set_apu_status_sq1  (Apu* apu, char value) => (apu.regs.nr5[2] = ((apu.regs.nr5[2] & 0b11111110) | ( value      )));
+macro void Apu.set_apu_status_sq2  (Apu* apu, char value) => (apu.regs.nr5[2] = ((apu.regs.nr5[2] & 0b11111101) | ((value) << 1)));
+macro void Apu.set_apu_status_wave (Apu* apu, char value) => (apu.regs.nr5[2] = ((apu.regs.nr5[2] & 0b11111011) | ((value) << 2)));
 
 fn Apu* Apu.init(Apu* apu, Memory* memory){
 	SdlAudioSpec spec;
@@ -170,7 +194,11 @@ fn void Apu.reset(Apu* apu, Memory* memory){
 	apu.sq2_freq_counter = 0;
 	apu.sq2_phase = 0;
 	apu.sq2_sample_latest = 0;
-	
+	apu.wave_length_counter = 0;
+	apu.wave_freq_counter = 0;
+	apu.wave_position = 0;
+	apu.wave_sample_latest = 0;
+
 }
 
 fn char Apu.read(Apu* apu, ushort address, Memory* memory){
@@ -237,15 +265,15 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 				apu.sq1_sweep_freq = apu.sq1_freq();
 				apu.sq1_sweep_counter = apu.sq1_sweep_period() > 0 ? apu.sq1_sweep_period() : 8;
 				apu.sq1_sweep_enabled = apu.sq1_sweep_period() != 0 || apu.sq1_sweep_shift() != 0;
-				if(apu.sq1_sweep_shift()!=0){
-					apu.calculate_sq1_sweep(false);
-				}
 				if(apu.sq1_length_counter==0){
 					apu.set_sq1_trigger(0);
 					apu.sq1_length_counter = 64;
 				}
 
 				apu.set_apu_status_sq1((char)apu.sq1_dac_power());
+				if(apu.sq1_sweep_shift()!=0){
+					apu.calculate_sq1_sweep(false);
+				}
 				if(length_enable_now){
 					apu.clock_sq1_length();
 				}
@@ -259,12 +287,13 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 			break;
 		case 0xFF16:
 			apu.regs.nr2[1] = value;
+			apu.sq2_length_counter = 64 - apu.sq2_length_load();
 			break;
 		case 0xFF17:
 			apu.regs.nr2[2] = value;
 			apu.sq2_env_vol = apu.sq2_env_volume();
 			apu.sq2_env_counter = apu.sq2_env_period() > 0 ? apu.sq2_env_period() : 8;
-			if(apu.sq2_env_volume()==0){
+			if(!apu.sq2_dac_power()){
 				apu.set_apu_status_sq2(0);
 			}
 			break;
@@ -287,9 +316,7 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 					apu.sq2_length_counter = 64;
 				}
 
-				bool sq2_volume_enable = apu.sq2_env_volume() > 0 || apu.sq2_env_add();
-				bool sq2_length_enable = (apu.sq2_length_enable() == 0 || (apu.sq2_length_enable() != 0 && apu.sq2_length_load()!=0));
-				apu.set_apu_status_sq2((char)(sq2_volume_enable && sq2_length_enable));
+				apu.set_apu_status_sq2((char)apu.sq2_dac_power());
 
 				if(length_enable_now_sq2){
 					apu.clock_sq2_length();
@@ -299,7 +326,34 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 				apu.clock_sq2_length();
 			}
 			break;
-			
+		case 0xFF1A:
+			apu.regs.nr3[0] = value;
+			if(apu.wave_dac_power() == 0){
+				apu.set_apu_status_wave(0);
+			}
+			break;
+		case 0xFF1B:
+			apu.regs.nr3[1] = value;
+			apu.wave_length_counter = 256 - value;
+			break;
+		case 0xFF1C:
+			apu.regs.nr3[2] = value;
+			break;
+		case 0xFF1D:
+			apu.regs.nr3[3] = value;
+			break;
+		case 0xFF1E:
+			apu.regs.nr3[4] = value;
+			if(apu.wave_trigger()==1){
+				apu.set_wave_trigger(0);
+				if(apu.wave_length_counter==0){
+					apu.wave_length_counter = 256;
+				}
+				apu.set_apu_status_wave(apu.wave_dac_power());
+				apu.wave_freq_counter = 2*(2048 - apu.wave_freq());
+				apu.wave_position = 1;
+			}
+			break;
 		case 0xFF24:
 			apu.regs.nr5[0] = value;
 			break;
@@ -308,7 +362,7 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 			break;
 		case 0xFF26:
 			bool prev_power_status = apu.power_status()==1;
-			apu.regs.nr5[2] = value & 0b10000000;
+			apu.regs.nr5[2] = (value & 0b10000000) | (apu.regs.nr5[2] & 0b00001111);
 			bool now_power_status = apu.power_status()==1;
 			if(prev_power_status && !now_power_status){
 				apu.regs.nr1 = {};
@@ -329,9 +383,6 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 				apu.sq2_phase = 0;
 				apu.sq2_sample_latest = 0;
 			}
-			else if(!prev_power_status && now_power_status){
-				apu.regs.nr5[2] = value & 0b10000000;
-			}
 			break;
 	}
 
@@ -339,15 +390,20 @@ fn void Apu.write(Apu* apu, ushort address, char value, Memory* memory){
 
 fn void Apu.tick(Apu* apu, char cycles){
 	for(char i = 0; i < cycles; i++){
-		apu.sq1_freq_counter -= 1;
+		apu.sq1_freq_counter --;
+		apu.sq2_freq_counter --;
+		apu.wave_freq_counter --;
 		if(apu.sq1_freq_counter == 0){
 			apu.sq1_freq_counter = 4 * (2048 - apu.sq1_freq());
 			apu.sq1_phase = (apu.sq1_phase + 1) % 8;
 		}
-		apu.sq2_freq_counter -= 1;
 		if(apu.sq2_freq_counter == 0){
 			apu.sq2_freq_counter = 4 * (2048 - apu.sq2_freq());
 			apu.sq2_phase = (apu.sq2_phase + 1) % 8;
+		}
+		if(apu.wave_freq_counter == 0){
+			apu.wave_freq_counter = 2 * (2048 - apu.wave_freq());
+			apu.wave_position = (apu.wave_position + 1) % 32;
 		}
 
 
@@ -366,6 +422,16 @@ fn void Apu.tick(Apu* apu, char cycles){
 			else{
 				apu.sq2_sample_latest = 0;
 			}
+			if(apu.status_wave() && apu.wave_dac_power()){
+				bool lo = apu.wave_position % 2 == 1;
+				char sample = lo ? apu.wave_table[apu.wave_position / 2] & 0x0F : (apu.wave_table[apu.wave_position / 2] >> 4);
+				char vol_shift = APU_WAVE_VOLUME_SHIFTS[apu.wave_volume_code()];
+				apu.wave_sample_latest = sample >> vol_shift;
+
+			}
+			else{
+				apu.wave_sample_latest = 0;
+			}
 		}
 
 		apu.out_accum += APU_SAMPLE_RATE;
@@ -375,9 +441,11 @@ fn void Apu.tick(Apu* apu, char cycles){
 			float sampleR=0;
 			float sq1_sample = 0;
 			float sq2_sample = 0;
-			sq1_sample = to_float_sample(apu.sq1_sample_latest);
-			sq2_sample = to_float_sample(apu.sq2_sample_latest);
-
+			float wave_sample = 0;
+			
+			sq1_sample = apu.status_sq1() ? to_float_sample(apu.sq1_sample_latest) : 0;
+			sq2_sample = apu.status_sq2() ? to_float_sample(apu.sq2_sample_latest) : 0;
+			wave_sample = apu.status_wave() ? to_float_sample(apu.wave_sample_latest) : 0;
 
 			if(apu.enable_sq1_left()){
 				sampleL += sq1_sample;
@@ -391,6 +459,13 @@ fn void Apu.tick(Apu* apu, char cycles){
 			if(apu.enable_sq2_right()){
 				sampleR += sq2_sample;
 			}
+			if(apu.enable_wave_left()){
+				sampleL += wave_sample;
+			}
+			if(apu.enable_wave_right()){
+				sampleR += wave_sample;
+			}
+			
 
 			float volL = ((float)apu.volume_left()+1) / 8.0f;
 			float volR = ((float)apu.volume_right()+1) / 8.0f;
@@ -439,6 +514,13 @@ fn void Apu.clock_sq2_length(Apu* apu){
 	}
 }
 
+fn void Apu.clock_wave_length(Apu* apu){
+	apu.wave_length_counter -= 1;
+	if(apu.wave_length_counter == 0){
+		apu.set_apu_status_wave(0);
+	}
+}
+
 fn void Apu.calculate_sq1_sweep(Apu* apu, bool write){
 	ushort freq_sweep = apu.sq1_sweep_freq >> apu.sq1_sweep_shift();
 	if(apu.sq1_sweep_negate() == 1){
@@ -468,6 +550,9 @@ fn void Apu.counter_tick(Apu* apu){
 		}
 		if(apu.sq2_length_enable() == 1 && apu.sq2_length_counter > 0){
 			apu.clock_sq2_length();
+		}
+		if(apu.wave_length_enable() == 1 && apu.wave_length_counter > 0){
+			apu.clock_wave_length();
 		}
 	}
 	if(apu.status_sq1() == 1){

@@ -8,7 +8,7 @@ import emulator::gameboy;
 import emulator::instructions;
 
 
-const int APP_VERSION = 1;
+const int APP_VERSION = 2;
 const String APP_WATERMARK = "C3mulator";
 
 

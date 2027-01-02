@@ -101,13 +101,13 @@ fn char Memory.memory_bus_read(Memory* mem, ushort address, Cpu* cpu, bool cpu_a
 		case 0xFF03:
 			return 0xFF;
 		case 0xFF04:
-			return cpu.timer.div;
+			return cpu.timer.state.div;
 		case 0xFF05:
-			return cpu.timer.tima;
+			return cpu.timer.state.tima;
 		case 0xFF06:
-			return cpu.timer.tma;
+			return cpu.timer.state.tma;
 		case 0xFF07:
-			return (char)(cpu.timer.tac | 0xF8);
+			return (char)(cpu.timer.state.tac | 0xF8);
 		case 0xFF08:
 			return 0xFF;
 		case 0xFF09:
