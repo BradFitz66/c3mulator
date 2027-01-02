@@ -1,8 +1,9 @@
 # C3mulator
 
 An actually (somewhat) working gameboy emulator written in C3.
-Can run tetris, dr mario, solar striker, links awakening, and super mario land
-Will load ROMs with unsupported types, though they may not run correctly. I have experienced hardlocks when loading ROMs like Pokemon Red, forcing a restart of the program. 
+Can run most games that don't require perfect accuracy (prehistorik man for example crashes before main menu). 
+
+I have tested multiple Pokemon games and multiple GB Studio games and they appear to work fine. I've completed Neighbor (GB Studio game) as-well as Daedus (another GB Studio game) start to finish without any major bugs occurring. Super Mario Land, Dr Mario, Tetris and Link's awakening also appear to work fine.
 
 Controls:
 
