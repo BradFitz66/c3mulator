@@ -6,9 +6,13 @@ Will load ROMs with unsupported types, though they may not run correctly. I have
 
 Controls:
 Directional Pad: WASD
-A/B = LShift/SPace
+
+A/B = LShift/Space
+
 Start/Selext = Z/X
+
 Pause/Unpause = P
+
 Step one tick while paused = N
 
 
